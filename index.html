@@ -48,7 +48,7 @@ label{font-size:13px;color:#456}
 <script>
 'use strict';
 const KEY='carLease.v2',MAX=2000,CREDIT=[['none','Not started'],['sent','Sent to customer'],['received','Received'],['approved','Approved'],['declined','Declined']];
-let CU=[],D=[],tab=0,flt='all',editCar=null,editCust=null,custFormOpen=false,carDraftCid='',backToCar=false,notice='';
+let CU=[],D=[],tab=0,flt='all',sq='',editCar=null,editCust=null,custFormOpen=false,carDraftCid='',backToCar=false,notice='';
 const $=s=>document.querySelector(s);
 function str(v,max){return(typeof v==='string'||typeof v==='number')?String(v).replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):''}
 function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
@@ -73,7 +73,7 @@ function normCar(o,custIds){
   let end=str(o.end,10);if(end&&!isDate(end))return null;
   if(!end&&start&&months)end=addMonths(start,months);
   return{id:goodId(o.id)?o.id:newId(),cid:o.cid,make:str(o.make,50),model:str(o.model,50),months,start,end,
-    down:o.down===true,plates:o.plates===true,waiver:o.waiver===true,notes:str(o.notes,500)};
+    down:o.down===true,plates:o.plates===true,waiver:o.waiver===true,plate:str(o.plate,12),notes:str(o.notes,500)};
 }
 function normalizeAll(x){
   if(!x||typeof x!=='object'||!Array.isArray(x.customers)||!Array.isArray(x.cars))throw new Error('Backup must have customers and cars.');
@@ -116,7 +116,7 @@ function carCard(c){
   return h('div',{class:'card'+(k.late?' bad':(needs(c)||k.soon)?' warn':'')},
     h('div',{class:'car'},cu.name),
     h('div',{class:'who'},(c.make+' '+c.model).trim()||'(car not entered)',cu.phone?' \u00b7 ':'',telLink(cu.phone)),
-    h('div',{class:'dates'},c.months?c.months+' month lease. ':'',c.start?'Start '+fmt(c.start)+'. ':'',c.end?h('span',{class:'end'+(k.late?' late':k.soon?' soon':'')},'End '+fmt(c.end)+' ('+endTxt+')'):null),
+    h('div',{class:'dates'},c.plate?'Plate '+c.plate+'. ':'',c.months?c.months+' month lease. ':'',c.start?'Start '+fmt(c.start)+'. ':'',c.end?h('span',{class:'end'+(k.late?' late':k.soon?' soon':'')},'End '+fmt(c.end)+' ('+endTxt+')'):null),
     c.notes?h('div',{class:'dates'},c.notes):null,
     h('div',{class:'chips'},chip(c,'down','Down payment'),chip(c,'plates','Plates'),chip(c,'waiver','Damage waiver')),
     h('div',{class:'row'},
@@ -126,11 +126,14 @@ function carCard(c){
 function carsView(){
   const n=D.filter(needs).length,e=D.filter(c=>{const k=cat(c);return k.soon||k.late}).length;
   const box=h('div');let L=D.slice();
+  const q=sq.trim().toLowerCase();
+  if(q)L=L.filter(c=>{const cu=cust(c.cid);return(cu.name+' '+(c.plate||'')+' '+c.make+' '+c.model).toLowerCase().includes(q)});
   if(flt==='need')L=L.filter(needs);else if(flt==='end')L=L.filter(c=>{const k=cat(c);return k.soon||k.late});
   L.sort((a,b)=>(a.end||'9999').localeCompare(b.end||'9999'));
   if(!L.length)box.append(h('div',{class:'empty'},D.length?'Nothing in this view.':'No cars yet. Add a customer, then tap Add car.'));
   L.forEach(c=>box.append(carCard(c)));
-  return[h('div',{class:'sum'},h('div',null,h('b',null,D.length),h('small',null,'Cars out')),h('div',null,h('b',null,n),h('small',null,'Missing something')),h('div',null,h('b',null,e),h('small',null,'Ending in 30 days'))),
+  return[h('input',{id:'q',type:'search',placeholder:'Search by name or plate',value:sq,maxlength:60,on:{input:e=>{sq=e.target.value;render();const i=$('#q');i.focus();i.setSelectionRange(i.value.length,i.value.length)}}}),
+    h('div',{class:'sum'},h('div',null,h('b',null,D.length),h('small',null,'Cars out')),h('div',null,h('b',null,n),h('small',null,'Missing something')),h('div',null,h('b',null,e),h('small',null,'Ending in 30 days'))),
     h('div',{class:'filters'},[['all','All'],['need','Missing something'],['end','Ending soon']].map(([f,t])=>h('button',{type:'button',class:flt===f?'on':'',on:{click:()=>{flt=f;render()}}},t))),box];
 }
 function field(label,id,val,attrs,tag){return[h('label',{for:id},label),h(tag||'input',Object.assign({id},tag==='textarea'?{}:{value:val==null?'':val},attrs||{}),tag==='textarea'?(val||''):null)]}
@@ -143,6 +146,7 @@ function carForm(){
     h('label',{for:'f_cid'},'Customer'),sel,
     h('button',{type:'button',class:'btn',on:{click:()=>{backToCar=true;tab=1;custFormOpen=true;editCust=null;render()}}},'+ New customer'),h('br'),
     field('Make (Toyota)','f_make',c.make,{maxlength:50}),field('Model (Camry)','f_model',c.model,{maxlength:50}),
+    field('Plate number (once it has plates)','f_plate',c.plate,{maxlength:12}),
     field('Lease length (months)','f_months',c.months,{type:'number',min:'1',max:'120',step:'1'}),
     field('Start date','f_start',c.start,{type:'date'}),field('End date (fills in by itself if left empty)','f_end',c.end,{type:'date'}),
     check('f_down','Down payment paid',c.down),check('f_plates','Plates received',c.plates),check('f_waiver','Damage waiver signed',c.waiver),
@@ -150,7 +154,7 @@ function carForm(){
     h('button',{type:'button',class:'btn p',on:{click:saveCar}},'Save'));
 }
 function saveCar(){const g=i=>$('#f_'+i).value;
-  const r=normCar({id:editCar||undefined,cid:g('cid'),make:g('make'),model:g('model'),months:g('months'),start:g('start'),end:g('end'),down:$('#f_down').checked,plates:$('#f_plates').checked,waiver:$('#f_waiver').checked,notes:g('notes')},new Set(CU.map(c=>c.id)));
+  const r=normCar({id:editCar||undefined,cid:g('cid'),make:g('make'),model:g('model'),months:g('months'),start:g('start'),end:g('end'),down:$('#f_down').checked,plates:$('#f_plates').checked,waiver:$('#f_waiver').checked,plate:g('plate'),notes:g('notes')},new Set(CU.map(c=>c.id)));
   if(!r)return alert('Please choose a customer and check the length and dates.');
   if(editCar)D=D.map(x=>x.id===editCar?r:x);else D.push(r);editCar=null;carDraftCid='';save();tab=0;render()}
 /* ---- customers ---- */
